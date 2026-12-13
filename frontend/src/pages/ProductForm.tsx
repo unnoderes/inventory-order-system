@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { fetchProduct, createProduct, updateProduct } from '../api';
 
+import { parseYuanToCents, parseStock } from '../utils';
+
 export default function ProductForm() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -44,10 +46,14 @@ export default function ProductForm() {
     else if (name.length > 100) errors.name = 'Name must be 100 characters or less';
     if (!category.trim()) errors.category = 'Category is required';
 
-    const priceCents = Math.round(parseFloat(priceYuan) * 100);
-    if (isNaN(priceCents) || priceCents <= 0) errors.price = 'Price must be a positive number';
-    const stockNum = parseInt(stock, 10);
-    if (isNaN(stockNum) || stockNum < 0) errors.stock = 'Stock must be 0 or greater';
+    const priceCents = parseYuanToCents(priceYuan);
+    if (priceCents === null || priceCents <= 0) {
+      errors.price = 'Price must be a positive number with at most 2 decimal places';
+    }
+    const stockNum = parseStock(stock);
+    if (stockNum === null || stockNum < 0) {
+      errors.stock = 'Stock must be a whole number (0 or greater)';
+    }
 
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -59,8 +65,8 @@ export default function ProductForm() {
     setSaving(true);
     setError(null);
 
-    const priceCents = Math.round(parseFloat(priceYuan) * 100);
-    const stockNum = parseInt(stock, 10);
+    const priceCents = parseYuanToCents(priceYuan)!;
+    const stockNum = parseStock(stock)!;
     const data = {
       sku: sku.trim(),
       name: name.trim(),

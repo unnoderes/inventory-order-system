@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchProducts, createOrder } from '../api';
 import type { Product, CustomerType } from '../types';
@@ -9,27 +9,61 @@ interface CartItem {
   quantity: number;
 }
 
+const DEBOUNCE_MS = 300;
+
 export default function CreateOrder() {
   const navigate = useNavigate();
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
-  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   // form
   const [customerName, setCustomerName] = useState('');
   const [customerType, setCustomerType] = useState<CustomerType>('regular');
   const [cart, setCart] = useState<CartItem[]>([]);
 
-  // search products to add to cart
+  // search products to add to cart (debounced, with abort of stale requests)
   useEffect(() => {
-    setSearchLoading(true);
-    fetchProducts({ page: 1, page_size: 10, search: search || undefined })
-      .then((d) => setProducts(d.items))
-      .catch(() => {})
-      .finally(() => { setSearchLoading(false); });
-  }, [search]);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    if (abortRef.current) abortRef.current.abort();
+
+    debounceTimer.current = setTimeout(() => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setSearchLoading(true);
+      setSearchError(null);
+      fetchProducts(
+        { page: 1, page_size: 10, search: search || undefined },
+        controller.signal,
+      )
+        .then((d) => {
+          if (!controller.signal.aborted) setProducts(d.items);
+        })
+        .catch((err: Error) => {
+          if (err.name !== 'AbortError' && !controller.signal.aborted) {
+            setSearchError(err.message);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
+    }, DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, [search, retryTick]);
+
+  function retrySearch() {
+    setRetryTick((n) => n + 1);
+  }
 
   function addToCart(product: Product) {
     setCart((prev) => {
@@ -116,7 +150,14 @@ export default function CreateOrder() {
           />
         </div>
 
-        {searchLoading ? (
+        {searchError ? (
+          <div className="alert alert-error">
+            <span>Search failed: {searchError}</span>
+            <button className="btn btn-sm btn-primary" onClick={retrySearch} style={{ marginLeft: 12 }}>
+              Retry
+            </button>
+          </div>
+        ) : searchLoading ? (
           <div className="loading">Searching...</div>
         ) : (
           <table style={{ marginBottom: 16 }}>

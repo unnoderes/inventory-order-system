@@ -207,6 +207,45 @@ def test_product_filter_stock_status(client):
     assert r.json()["total"] == 1
 
 
+def test_product_filter_stock_status_invalid(client):
+    """Invalid stock_status values must return 422 with a stable error code."""
+    r = client.get("/api/products?stock_status=garbage")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_STOCK_STATUS"
+
+    r = client.get("/api/products?stock_status=out")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_STOCK_STATUS"
+
+    r = client.get("/api/products?stock_status=low")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_STOCK_STATUS"
+
+
+def test_product_search_wildcard_escaping(client):
+    """Search must treat % and _ as literal characters, not LIKE wildcards."""
+    # Product with literal % and _ in the name/SKU
+    client.post("/api/products", json={
+        "sku": "PCT_1", "name": "50% Off Widget", "category": "Cat", "price_cents": 100, "stock": 5,
+    })
+    # Product with normal name
+    client.post("/api/products", json={
+        "sku": "NORM-1", "name": "Regular Widget", "category": "Cat", "price_cents": 200, "stock": 5,
+    })
+
+    # Search for "%" should only match the product with literal %
+    r = client.get("/api/products?search=%25")  # URL-encoded %
+    data = r.json()
+    assert data["total"] == 1
+    assert data["items"][0]["sku"] == "PCT_1"
+
+    # Search for "_" should only match the product with literal _
+    r = client.get("/api/products?search=_")
+    data = r.json()
+    assert data["total"] == 1
+    assert data["items"][0]["sku"] == "PCT_1"
+
+
 # ---------- order creation + stock deduction ----------
 
 def _create_product(client, sku="P", stock=100, price=1000):

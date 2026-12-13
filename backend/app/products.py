@@ -47,8 +47,11 @@ def list_products(
     params: list = []
 
     if search:
-        conditions.append("(name LIKE ? OR sku LIKE ?)")
-        params.extend([f"%{search}%", f"%{search}%"])
+        # Escape LIKE wildcards (!, %, _) so user input matches literally.
+        # '!' is chosen as the escape char and must itself be doubled first.
+        escaped = search.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        conditions.append("(name LIKE ? ESCAPE '!' OR sku LIKE ? ESCAPE '!')")
+        params.extend([f"%{escaped}%", f"%{escaped}%"])
 
     if category:
         conditions.append("category = ?")
@@ -61,6 +64,13 @@ def list_products(
             conditions.append("stock > 0 AND stock <= 5")
         elif stock_status == "normal":
             conditions.append("stock > 5")
+        else:
+            raise ApiError(
+                422,
+                "INVALID_STOCK_STATUS",
+                f"Invalid stock_status '{stock_status}'; must be one of: out_of_stock, low_stock, normal",
+                details=[{"allowed": ["out_of_stock", "low_stock", "normal"], "received": stock_status}],
+            )
 
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
 
